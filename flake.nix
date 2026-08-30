@@ -12,27 +12,69 @@
       nixpkgs,
       flake-utils,
     }:
+    let
+      # Granular builder helper for consumer flakes (Way A)
+      mkBunShell =
+        {
+          pkgs,
+          extraPackages ? [ ],
+          env ? { },
+          shellHook ? "",
+        }:
+        let
+          baseShell = pkgs.mkShell {
+            packages =
+              [
+                pkgs.bun
+              ]
+              ++ extraPackages;
+            shellHook = ''
+              echo "Entering Bun development environment..."
+              echo "Tools: bun"
+            '';
+          };
+        in
+        baseShell.overrideAttrs (oldAttrs: {
+          env = oldAttrs.env or { } // env;
+          shellHook = (oldAttrs.shellHook or "") + "\n" + shellHook;
+        });
+    in
     {
-      templates.default = {
-        path = ./.;
-        description = "A reproducible Bun development environment with modern tooling";
+      # Granular Library helper functions for consumer flakes
+      lib = {
+        inherit mkBunShell;
+      };
+
+      # Scaffolding templates for 'nix flake init' (Way B)
+      templates = {
+        default = {
+          path = ./.;
+          description = "A reproducible Bun development environment with modern tooling";
+        };
       };
     }
     // flake-utils.lib.eachDefaultSystem (
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
+        defaultShell = mkBunShell { inherit pkgs; };
       in
       {
-        devShells.default = pkgs.mkShell {
-          packages = [
-            pkgs.bun
-            pkgs.nodePackages.typescript
-          ];
-          shellHook = ''
-            echo "Entering Bun development environment..."
-            echo "Tools: bun (${pkgs.bun.version}), typescript"
-          '';
+        devShells = {
+          default = defaultShell;
+        };
+
+        checks = {
+          default = defaultShell;
+        };
+
+        apps = {
+          default = flake-utils.lib.mkApp {
+            drv = pkgs.writeShellScriptBin "bun-env-info" ''
+              echo "=== Bun Nix Development Environment ==="
+              ${pkgs.bun}/bin/bun --version
+            '';
+          };
         };
 
         formatter = pkgs.nixfmt-rfc-style;
